@@ -66,7 +66,10 @@ jobs:
           import android.speech.tts.UtteranceProgressListener;
           import android.view.Gravity;
           import android.view.WindowManager;
+          import android.widget.ArrayAdapter;
           import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.Spinner;
           import android.widget.LinearLayout;
           import android.widget.TextView;
           import org.json.JSONObject;
@@ -75,12 +78,17 @@ jobs:
           import org.vosk.android.RecognitionListener;
           import org.vosk.android.SpeechService;
           import org.vosk.android.StorageService;
+          import java.text.Normalizer;
           import java.util.ArrayList;
           import java.util.List;
           import java.util.Locale;
 
           public class MainActivity extends Activity implements RecognitionListener {
-              private int vermelho = 0, azul = 0, feitos = 0;
+              private int vermelho = 0, azul = 0, alvo = 21;
+              private boolean gravando = false, jogando = false;
+              private String palavra = "";
+              private EditText campo;
+              private Button gravar, comecar;
               private final List<int[]> historico = new ArrayList<>();
               private Button botaoVermelho, botaoAzul;
               private TextView status;
@@ -93,28 +101,7 @@ jobs:
                   super.onCreate(salvo);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-                  LinearLayout tela = new LinearLayout(this);
-                  tela.setOrientation(LinearLayout.VERTICAL);
-                  botaoVermelho = lado(tela, 0xFFC62828);
-                  botaoAzul = lado(tela, 0xFF1565C0);
-                  status = new TextView(this);
-                  status.setGravity(Gravity.CENTER);
-                  status.setPadding(16, 16, 16, 16);
-                  status.setText("Carregando...");
-                  tela.addView(status);
-                  Button desfazer = new Button(this);
-                  desfazer.setText("Desfazer");
-                  desfazer.setOnClickListener(v -> desfaz());
-                  tela.addView(desfazer);
-                  Button zerar = new Button(this);
-                  zerar.setText("Zerar");
-                  zerar.setOnClickListener(v -> { salva(); vermelho = 0; azul = 0; desenha(); });
-                  tela.addView(zerar);
-                  setContentView(tela);
-                  desenha();
-
-                  botaoVermelho.setOnClickListener(v -> ponto(false));
-                  botaoAzul.setOnClickListener(v -> ponto(true));
+                  telaInicial();
 
                   voz = new TextToSpeech(this, ok -> {
                       if (ok == TextToSpeech.SUCCESS) voz.setLanguage(new Locale("pt", "BR"));
@@ -127,6 +114,84 @@ jobs:
 
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) carrega();
                   else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+              }
+
+              private void telaInicial() {
+                  LinearLayout tela = new LinearLayout(this);
+                  tela.setOrientation(LinearLayout.VERTICAL);
+                  tela.setGravity(Gravity.CENTER);
+                  tela.setPadding(48, 48, 48, 48);
+                  texto(tela, "Placar de Volei v2", 28);
+                  texto(tela, "Palavra para chamar o placar:", 18);
+                  campo = new EditText(this);
+                  campo.setSingleLine(true);
+                  campo.setText(getPreferences(MODE_PRIVATE).getString("palavra", "placar"));
+                  tela.addView(campo);
+                  gravar = botao(tela, "Gravar com a minha voz", v -> {
+                      gravando = true;
+                      if (escuta != null) escuta.reset();
+                      status.setText("Fale a sua palavra agora...");
+                  });
+                  texto(tela, "Set vai ate:", 18);
+                  Spinner pontos = new Spinner(this);
+                  pontos.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                          new Integer[]{12, 15, 18, 21, 25}));
+                  pontos.setSelection(3);
+                  tela.addView(pontos);
+                  comecar = botao(tela, "Comecar", v -> {
+                      String p = limpa(campo.getText().toString());
+                      if (p.isEmpty() || p.equals("azul") || p.equals("vermelho") || p.equals("desfazer")) {
+                          status.setText("Escolha outra palavra.");
+                          return;
+                      }
+                      palavra = p;
+                      alvo = (Integer) pontos.getSelectedItem();
+                      getPreferences(MODE_PRIVATE).edit().putString("palavra", campo.getText().toString()).apply();
+                      gravando = false;
+                      telaJogo();
+                  });
+                  status = texto(tela, "Carregando a voz...", 16);
+                  gravar.setEnabled(false);
+                  setContentView(tela);
+              }
+
+              private void telaJogo() {
+                  jogando = true;
+                  LinearLayout tela = new LinearLayout(this);
+                  tela.setOrientation(LinearLayout.VERTICAL);
+                  botaoVermelho = lado(tela, 0xFFC62828);
+                  botaoAzul = lado(tela, 0xFF1565C0);
+                  status = texto(tela, "Diga: " + palavra + " azul, " + palavra + " vermelho ou " + palavra + " desfazer", 16);
+                  botao(tela, "Desfazer", v -> desfaz());
+                  botao(tela, "Zerar", v -> { salva(); vermelho = 0; azul = 0; desenha(); });
+                  setContentView(tela);
+                  desenha();
+                  botaoVermelho.setOnClickListener(v -> ponto(false));
+                  botaoAzul.setOnClickListener(v -> ponto(true));
+                  if (escuta != null) escuta.reset();
+              }
+
+              private TextView texto(LinearLayout tela, String t, int tamanho) {
+                  TextView v = new TextView(this);
+                  v.setText(t);
+                  v.setTextSize(tamanho);
+                  v.setGravity(Gravity.CENTER);
+                  v.setPadding(16, 16, 16, 16);
+                  tela.addView(v);
+                  return v;
+              }
+
+              private Button botao(LinearLayout tela, String t, android.view.View.OnClickListener acao) {
+                  Button b = new Button(this);
+                  b.setText(t);
+                  b.setOnClickListener(acao);
+                  tela.addView(b);
+                  return b;
+              }
+
+              private static String limpa(String s) {
+                  return Normalizer.normalize(s.toLowerCase(new Locale("pt", "BR")), Normalizer.Form.NFD)
+                          .replaceAll("\\p{M}", "").replaceAll("[^a-z0-9]+", " ").trim();
               }
 
               private Button lado(LinearLayout tela, int cor) {
@@ -148,33 +213,49 @@ jobs:
                   StorageService.unpack(this, "model-pt", "model", m -> {
                       modelo = m;
                       try {
-                          Recognizer r = new Recognizer(modelo, 16000.0f,
-                                  "[\"azul\", \"vermelho\", \"desfazer\", \"[unk]\"]");
+                          // Sem lista de palavras: conversa solta vira outras palavras e e ignorada
+                          Recognizer r = new Recognizer(modelo, 16000.0f);
                           escuta = new SpeechService(r, 16000.0f);
                           escuta.startListening(this);
-                          status.setText("Ouvindo: diga azul, vermelho ou desfazer");
+                          if (!jogando) {
+                              status.setText("Pronto! Grave ou escreva a palavra.");
+                              gravar.setEnabled(true);
+                          }
                       } catch (Exception e) {
                           status.setText("Erro no microfone: " + e.getMessage());
                       }
                   }, e -> status.setText("Erro no modelo de voz: " + e.getMessage()));
               }
 
-              private void interpreta(String json, String campo) {
+              // So vale quando a frase termina, e a cor precisa vir logo depois da palavra
+              private void interpreta(String json) {
+                  String frase;
                   try {
-                      int n = 0;
-                      for (String p : new JSONObject(json).optString(campo).split(" ")) {
-                          if (!p.equals("azul") && !p.equals("vermelho") && !p.equals("desfazer")) continue;
-                          n++;
-                          if (n <= feitos) continue;
-                          feitos = n;
-                          if (p.equals("desfazer")) desfaz();
-                          else ponto(p.equals("azul"));
+                      frase = limpa(new JSONObject(json).optString("text"));
+                  } catch (Exception e) {
+                      return;
+                  }
+                  if (frase.isEmpty()) return;
+                  if (!jogando) {
+                      if (gravando) {
+                          gravando = false;
+                          campo.setText(frase);
+                          status.setText("Gravado: " + frase);
                       }
-                  } catch (Exception ignorado) {}
+                      return;
+                  }
+                  status.setText("Ouvi: " + frase);
+                  String texto = " " + frase + " ";
+                  int i = texto.indexOf(" " + palavra + " ");
+                  if (i < 0) return;
+                  String resto = texto.substring(i + palavra.length() + 2);
+                  if (resto.startsWith("azul ")) ponto(true);
+                  else if (resto.startsWith("vermelho ")) ponto(false);
+                  else if (resto.startsWith("desfazer ")) desfaz();
               }
 
-              @Override public void onPartialResult(String h) { interpreta(h, "partial"); }
-              @Override public void onResult(String h) { interpreta(h, "text"); feitos = 0; }
+              @Override public void onPartialResult(String h) {}
+              @Override public void onResult(String h) { interpreta(h); }
               @Override public void onFinalResult(String h) {}
               @Override public void onError(Exception e) { status.setText("Erro: " + e.getMessage()); }
               @Override public void onTimeout() {}
@@ -185,7 +266,10 @@ jobs:
                   salva();
                   if (doAzul) azul++; else vermelho++;
                   desenha();
-                  fala("Vermelho " + vermelho + ", azul " + azul);
+                  int meu = doAzul ? azul : vermelho, outro = doAzul ? vermelho : azul;
+                  if (meu >= alvo && meu - outro >= 2)
+                      fala("Fim de set! " + (doAzul ? "Azul" : "Vermelho") + " venceu");
+                  else fala("Vermelho " + vermelho + ", azul " + azul);
               }
 
               private void desfaz() {
@@ -212,7 +296,6 @@ jobs:
                   runOnUiThread(() -> {
                       if (escuta == null) return;
                       escuta.reset();
-                      feitos = 0;
                       escuta.setPause(false);
                   });
               }
